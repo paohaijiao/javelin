@@ -1,5 +1,6 @@
 package com.github.paohaijiao.util;
 
+import com.github.paohaijiao.lamda.JMapperUtil;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;

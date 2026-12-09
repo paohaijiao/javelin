@@ -13,7 +13,7 @@
  *
  * Copyright (c) [2025-2099] Martin (goudingcheng@gmail.com)
  */
-package com.github.paohaijiao.util;
+package com.github.paohaijiao.lamda;
 
 import java.util.*;
 import java.util.function.BinaryOperator;
