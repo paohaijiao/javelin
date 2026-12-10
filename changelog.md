@@ -74,3 +74,11 @@
 ## 兼容性
 - 完全兼容 v2.1.x 版本的 API 接口
 - 依赖 JDK 1.8+，无需额外引入依赖
+
+
+
+[2.9.0] - 2026-08-24
+
+## 新增功能
+- 新增 `JCollectionUtils ` `JCollectorUtils ` `JComparatorUtils `方法
+

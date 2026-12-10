@@ -72,7 +72,7 @@ public final class JLambdaFunction {
         }
         return (Function<T, R>) result;
     }
-    
+
     public static <T, R> Function<T, R> compose(List<Function<?, ?>> functions) {
         Function<Object, Object> result = Function.identity();
         if (functions != null) {
