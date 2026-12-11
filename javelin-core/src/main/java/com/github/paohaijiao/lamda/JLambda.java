@@ -65,9 +65,7 @@ public class JLambda {
      * 去重工具方法 - 按照指定函数提取特征去重
      */
     public static <T, K> List<T> distinctBy(Collection<T> collection, Function<T, K> keyExtractor) {
-        return collection.stream()
-                .filter(distinctByKey(keyExtractor))
-                .collect(Collectors.toList());
+        return collection.stream().filter(distinctByKey(keyExtractor)).collect(Collectors.toList());
     }
 
     private static <T, K> Predicate<T> distinctByKey(Function<T, K> keyExtractor) {

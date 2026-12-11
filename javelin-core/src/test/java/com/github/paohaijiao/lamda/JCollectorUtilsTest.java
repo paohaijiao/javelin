@@ -94,8 +94,7 @@ class JCollectorUtilsTest {
         assertEquals(5, min.get("east").amount);
         assertEquals(3, min.get("west").amount);
 
-        Map<String, Map<String, Integer>> nested = SALES.stream().collect(
-                JCollectorUtils.groupingByTwo(s -> s.region, s -> s.product, Collectors.summingInt(s -> s.amount)));
+        Map<String, Map<String, Integer>> nested = SALES.stream().collect(JCollectorUtils.groupingByTwo(s -> s.region, s -> s.product, Collectors.summingInt(s -> s.amount)));
         assertEquals(Integer.valueOf(15), nested.get("east").get("A"));
         assertEquals(Integer.valueOf(20), nested.get("east").get("B"));
         assertEquals(Integer.valueOf(7), nested.get("west").get("A"));
@@ -104,16 +103,12 @@ class JCollectorUtilsTest {
     @Test
     void testJoinAndEmptyInputs() {
         assertEquals("10,20,5,7,3", JCollectorUtils.join(SALES, s -> String.valueOf(s.amount), ","));
-
         assertEquals(Collections.emptyMap(), JCollectorUtils.countBy(Collections.<Sale>emptyList(), s -> s.region));
         assertEquals(Collections.emptyMap(), JCollectorUtils.sumIntBy(new ArrayList<Sale>(), s -> s.region, s -> s.amount));
         assertEquals(Collections.emptyMap(), JCollectorUtils.avgBy(Collections.<Sale>emptyList(), s -> s.region, s -> s.amount));
         assertEquals(Collections.emptyMap(), JCollectorUtils.maxValueBy(Collections.<Sale>emptyList(), s -> s.region, Comparator.comparingInt(s -> s.amount)));
         assertEquals(Collections.emptyList(), JCollectorUtils.distinct(Collections.<Sale>emptyList(), s -> s.product));
         assertEquals("", JCollectorUtils.join(Collections.<Sale>emptyList(), s -> s.product, ","));
-
-        assertEquals(Optional.of(20), SALES.stream()
-                .collect(JCollectorUtils.maxBy(s -> s.region, Comparator.comparingInt(s -> s.amount)))
-                .get("east").map(s -> s.amount));
+        assertEquals(Optional.of(20), SALES.stream().collect(JCollectorUtils.maxBy(s -> s.region, Comparator.comparingInt(s -> s.amount))).get("east").map(s -> s.amount));
     }
 }

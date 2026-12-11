@@ -62,8 +62,7 @@ public final class JCollectorUtils {
         return Collectors.groupingBy(classifier, LinkedHashMap::new, Collectors.averagingDouble(valueMapper));
     }
 
-    public static <T, K> Collector<T, ?, Map<K, IntSummaryStatistics>> summarizingIntBy(
-            Function<? super T, ? extends K> classifier, ToIntFunction<? super T> valueMapper) {
+    public static <T, K> Collector<T, ?, Map<K, IntSummaryStatistics>> summarizingIntBy(Function<? super T, ? extends K> classifier, ToIntFunction<? super T> valueMapper) {
         Objects.requireNonNull(classifier, "classifier must not be null");
         Objects.requireNonNull(valueMapper, "valueMapper must not be null");
         return Collectors.groupingBy(classifier, LinkedHashMap::new, Collectors.summarizingInt(valueMapper));
@@ -103,8 +102,7 @@ public final class JCollectorUtils {
 
     public static <T, K> Collector<T, ?, List<T>> distinctBy(Function<? super T, ? extends K> keyExtractor) {
         Objects.requireNonNull(keyExtractor, "keyExtractor must not be null");
-        Collector<T, ?, Map<K, T>> toMap = Collectors.toMap(keyExtractor, Function.identity(),
-                (first, second) -> first, LinkedHashMap::new);
+        Collector<T, ?, Map<K, T>> toMap = Collectors.toMap(keyExtractor, Function.identity(), (first, second) -> first, LinkedHashMap::new);
         return Collectors.collectingAndThen(toMap, map -> new ArrayList<T>(map.values()));
     }
 

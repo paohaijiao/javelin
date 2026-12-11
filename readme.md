@@ -95,6 +95,16 @@
     - [全局配置](#5-全局配置)
     - [SPI 扩展点](#6-spi-扩展点)
     - [注意事项](#7-注意事项)
+- [第九章：函数式工具](#第九章函数式工具)
+    - [JNumberUtils 数值运算](#91-jnumberutils--数值运算)
+    - [JMapperUtil 列表映射](#92-jmapperutil--列表映射)
+    - [JLambdaFunction 函数组合](#93-jlambdafunction--函数组合)
+    - [JCollectorUtils 统计收集器](#94-jcollectorutils--统计收集器)
+    - [JComparatorUtils 比较器构建](#95-jcomparatorutils--比较器构建)
+    - [JCollectionUtils 集合操作](#96-jcollectionutils--集合操作)
+    - [JStreamUtils Stream 管道](#97-jstreamutils--stream-管道)
+        - [方法引用字段计算](#方法引用字段计算)
+    - [JLambdaKit 行为抽象](#98-jlambdakit--行为抽象)
 
 ## 第一章：概述
 
@@ -802,6 +812,304 @@ com.example.mybatis.DatabaseBundleLoaderSPI
 - **缓存使用 `SoftReference`**：内存紧张时会被 GC 回收并重新加载，这是防止类加载器泄漏的设计代价。
 - **`Locale` 与 `I18nUtils` 共享**：这是为向后兼容刻意设计的，无法独立于 `I18nUtils` 设置语言。
 - **向后兼容**：原有 `I18nUtils` 的 `getMessage` / `containsKey` / `getKeys` / `clearCache` 等 API 全部保留，`Messages` 是新增入口，存量调用无需修改。
+
+## 第九章：函数式工具
+
+`com.github.paohaijiao.lamda` 包下新增 8 个工具类，全部基于纯 JDK 8 实现，无第三方依赖，只暴露静态方法。统一约定：空集合/ null 输入返回空集合或空 Map，不返回 null；必填参数用 `Objects.requireNonNull` 校验。
+
+### 9.1 JNumberUtils —— 数值运算
+
+标量变参运算与集合聚合均提供 `int` / `long` / `double` 版本。求差、求商以第一个非 null 元素为被减数/被除数；空集合求和、求差返回 0，求积、求商返回 1；除数为 0 抛 `ArithmeticException`。
+
+```java
+// 标量变参运算
+int s = JNumberUtils.sum(1, 2, 3);            // 6
+int d = JNumberUtils.subtract(10, 2, 3);      // 5
+int p = JNumberUtils.product(2, 3, 4);        // 24
+double q = JNumberUtils.divide(24, 2, 3);     // 4.0
+int c = JNumberUtils.clamp(9, 0, 5);          // 5
+double r = JNumberUtils.round(1.235, 2);      // 1.24 (HALF_UP)
+
+// 集合聚合：以取值函数抽取字段
+List<Order> orders = Arrays.asList(
+        new Order("north", 120), new Order("south", 80));
+int total = JNumberUtils.sum(orders, Order::getAmount);              // 200
+long totalLong = JNumberUtils.sumAsLong(orders, o -> o.getAmount()); // 200L
+double avg = JNumberUtils.avgAsDouble(orders, Order::getAmount);     // 100.0
+int diff = JNumberUtils.subtract(orders, Order::getAmount);          // 40 (120 - 80)
+int gap = JNumberUtils.range(orders, Order::getAmount);              // 40
+double median = JNumberUtils.median(orders, o -> (double) o.getAmount());
+double stdDev = JNumberUtils.stdDev(orders, o -> (double) o.getAmount());
+
+// 分组统计、TopN / BottomN
+Map<String, Integer> byRegion = JNumberUtils.groupSum(orders, Order::getRegion, Order::getAmount);
+Map<String, Integer> productByRegion = JNumberUtils.groupProduct(orders, Order::getRegion, Order::getAmount);
+List<Integer> top2 = JNumberUtils.topN(orders, Order::getAmount, 2);    // [120, 80]
+List<Integer> bottom1 = JNumberUtils.bottomN(orders, Order::getAmount, 1);
+```
+
+### 9.2 JMapperUtil —— 列表映射
+
+对 `List` 做声明式转换，语义与 `Stream.map` 一致。null/空列表返回空集合，mapper 为 null 抛 `NPE`。
+
+```java
+List<String> words = Arrays.asList("a", "bb", "ccc");
+
+JMapperUtil.map(words, String::length);                       // [1, 2, 3]
+JMapperUtil.mapList(words, String::length);                   // map 的别名
+JMapperUtil.map(words, w -> w.length() > 1, String::toUpperCase); // 先过滤再映射: [BB, CCC]
+JMapperUtil.mapNotNull(words, w -> w.length() > 2 ? w : null); // [ccc]，丢弃 mapper 返回的 null
+JMapperUtil.mapToSet(words, String::length);                  // [1, 2, 3]
+JMapperUtil.mapToMap(words, String::length, Function.identity(),
+                (first, second) -> first + second);            // 重复 key 时合并
+JMapperUtil.groupBy(words, String::length);                    // {1=[a], 2=[bb], 3=[ccc]}
+JMapperUtil.flatMap(words, w -> Arrays.asList(w.split("")));
+JMapperUtil.join(words, Function.identity(), ",");            // "a,bb,ccc"
+
+// null 元素会原样交给 mapper，需自行处理
+JMapperUtil.map(Arrays.asList("a", null), w -> w == null ? 0 : w.length()); // [1, 0]
+
+JMapperUtil.mapIfPresent(Optional.of("42"), Integer::parseInt); // Optional[42]
+JMapperUtil.mapOrElse(Optional.<String>empty(), Integer::parseInt, 0); // 0
+```
+
+> 注意：`map` 会把 null 元素交给 mapper，与 `Stream.map` 一致；如果 mapper 不接受 null，请先用带 `Predicate` 的重载过滤。
+
+### 9.3 JLambdaFunction —— 函数组合
+
+包装 `Function` / `Predicate`，提供异常兜底、分支、组合与记忆化。
+
+```java
+Function<String, Integer> parse = JLambdaFunction.safe(Integer::parseInt, -1);
+parse.apply("abc");                                   // -1，返回 null 或抛异常时回退
+
+Function<String, Optional<Integer>> opt = JLambdaFunction.optional(Integer::parseInt);
+Function<Integer, String> branch = JLambdaFunction.ifElse(n -> n > 0,
+        n -> "positive: " + n, n -> "non-positive: " + n);
+Predicate<Integer> positive = JLambdaFunction.not(n -> n <= 0);
+
+List<Function<?, ?>> funcs = Arrays.asList(
+        (Function<Integer, Integer>) n -> n + 1,
+        (Function<Integer, Integer>) n -> n * 2);
+JLambdaFunction.<Integer, Integer>andThen(funcs).apply(3); // ((3+1)*2) = 8
+JLambdaFunction.<Integer, Integer>compose(funcs).apply(3); // ((3*2)+1) = 7，逆序组合
+
+AtomicInteger calls = new AtomicInteger();
+Function<Integer, Integer> cached = JLambdaFunction.memoize(n -> {
+    calls.incrementAndGet();
+    return n * n;
+});
+cached.apply(4); cached.apply(4); calls.get();         // 1，相同入参只计算一次
+```
+
+### 9.4 JCollectorUtils —— 统计收集器
+
+提供统计型 `Collector` 工厂，以及直接对集合聚合的空安全便捷方法。结果 Map 用 `LinkedHashMap` 保序。
+
+```java
+// Collector 工厂，配合 Stream.collect
+Map<String, Long> count = orders.stream().collect(JCollectorUtils.countingBy(Order::getRegion));
+Map<String, Integer> sum = orders.stream().collect(
+        JCollectorUtils.summingIntBy(Order::getRegion, Order::getAmount));
+Map<String, Double> avg = orders.stream().collect(
+        JCollectorUtils.averagingBy(Order::getRegion, o -> (double) o.getAmount()));
+Map<String, IntSummaryStatistics> stats = orders.stream().collect(
+        JCollectorUtils.summarizingIntBy(Order::getRegion, Order::getAmount));
+Map<String, Map<String, Long>> twoLevel = orders.stream().collect(
+        JCollectorUtils.groupingByTwo(Order::getRegion, Order::getCategory, Collectors.counting()));
+List<Order> distinct = orders.stream().collect(JCollectorUtils.distinctBy(Order::getOrderNo));
+String names = orders.stream().collect(JCollectorUtils.joiningBy(Order::getOrderNo, ","));
+
+// 便捷方法：直接传 Collection
+Map<String, Integer> sum2 = JCollectorUtils.sumIntBy(orders, Order::getRegion, Order::getAmount);
+Map<String, Double> avg2 = JCollectorUtils.avgBy(orders, Order::getRegion, o -> (double) o.getAmount());
+Map<String, Order> maxPerRegion = JCollectorUtils.maxValueBy(orders, Order::getRegion,
+        Comparator.comparingInt(Order::getAmount));
+List<Order> unique = JCollectorUtils.distinct(orders, Order::getOrderNo);
+```
+
+### 9.5 JComparatorUtils —— 比较器构建
+
+按字段构建比较器、多字段串联、null 安全与升降序切换，返回类型均为明确的 `Comparator<T>`，无 unchecked 强转。
+
+```java
+Comparator<Order> byAmount = JComparatorUtils.by(Order::getAmount);          // Comparable 字段升序
+Comparator<Order> byAmountDesc = JComparatorUtils.byDesc(Order::getAmount);
+Comparator<Order> byInt = JComparatorUtils.byInt(Order::getAmount);          // 原始类型字段
+Comparator<Order> multi = JComparatorUtils.chain(
+        JComparatorUtils.by(Order::getRegion),
+        JComparatorUtils.byDesc(Order::getAmount));                          // 先按地区，再按金额降序
+Comparator<Order> nullsLast = JComparatorUtils.nullsLast(byAmount);
+Comparator<Order> reversed = JComparatorUtils.reversed(byAmount);
+
+List<Order> sorted = JComparatorUtils.sort(orders, multi);                   // 返回新 List，不改原集合
+Order richest = JComparatorUtils.max(orders, byAmount);
+Order poorest = JComparatorUtils.min(orders, byAmount);
+```
+
+### 9.6 JCollectionUtils —— 集合操作
+
+分批、分页、带索引遍历与集合运算。`page` 页码从 1 开始，offset 用 `long` 计算防止溢出。
+
+```java
+List<List<Order>> chunks = JCollectionUtils.chunk(orders, 100);              // 每批 100 条
+List<Order> page2 = JCollectionUtils.page(orders, 2, 10);                    // 第 2 页，每页 10 条
+List<Map.Entry<Integer, Order>> indexed = JCollectionUtils.zipWithIndex(orders);
+
+List<String> left = Arrays.asList("a", "b", "b", "c");
+List<String> right = Arrays.asList("b", "d");
+JCollectionUtils.union(left, right);                                         // [a, b, c, d] 去重
+JCollectionUtils.intersection(left, right);                                  // [b] 去重
+JCollectionUtils.difference(left, right);                                    // [a, c] 保留 first 的重复项与顺序
+Map<String, Long> freq = JCollectionUtils.frequency(left);                   // {a=1, b=2, c=1}
+```
+
+### 9.7 JStreamUtils —— Stream 管道
+
+封装 Stream 的入口、中间操作、终端操作与串行/并行切换。`distinctBy` 使用并发安全集合，并行流下同样可靠。
+
+```java
+// 入口：null 集合按空流处理
+JStreamUtils.stream(orders)
+        .filter(o -> o.getAmount() > 0)
+        .map(Order::getAmount)
+        .sorted()
+        .collect(Collectors.toList());
+
+JStreamUtils.of(1, 2, 3);                                 // Stream.of 的安全版本
+JStreamUtils.iterate(1, n -> n + 1, 5);                   // 1,2,3,4,5（Java 8 两参 iterate + limit）
+JStreamUtils.generate(Math::random, 10);                  // 10 个随机数
+
+// 声明式链式操作始终返回新流
+Stream<Integer> stream = JStreamUtils.stream(Arrays.asList(5, 3, 9, 1, 7));
+JStreamUtils.distinctBy(stream, n -> n % 4);              // [5, 3] 按 key 去重，保留首个
+
+// 终端操作
+int total = JStreamUtils.sumInt(JStreamUtils.of(1, 2, 3), n -> n);           // 6
+int folded = JStreamUtils.mapReduce(JStreamUtils.of(1, 2, 3), n -> n * 10, 0, Integer::sum); // 60
+String joined = JStreamUtils.join(JStreamUtils.of("a", "b"), Function.identity(), ","); // "a,b"
+
+// 并行流
+JStreamUtils.parallelStream(orders).forEach(o -> { /* ... */ });
+JStreamUtils.parallel(JStreamUtils.stream(orders));
+JStreamUtils.sequential(JStreamUtils.parallelStream(orders));
+
+// 值管道：一个值依次经过多个函数（因元素类型不同，需显式声明为 Function<?, ?>）
+List<Function<?, ?>> steps = Arrays.asList(
+        (Function<Integer, Integer>) n -> n + 1,
+        (Function<Integer, Integer>) n -> n * 2);
+JStreamUtils.pipe(3, steps);                                                 // 8
+```
+
+#### 方法引用字段计算
+
+`map` / `mapReduce` / `join` / `distinctBy` / `toMap` 都接受 `Order::getAmount` 这类方法引用，内部走 `Function.apply`。针对"取某个字段再计算"的场景，另有一组基于 `apply()` 的便捷方法，`Collection` 和 `Stream` 都能传：
+
+| 方法 | 说明 |
+|------|------|
+| `sum(source, Order::getAmount)` | 任意 `Number` 字段求和，返回 `double` |
+| `avg(source, Order::getAmount)` | 求平均，空输入返回 0 |
+| `maxBy(source, Order::getAmount)` / `minBy(...)` | 按字段取极值，返回 `Optional<Order>`（整个元素） |
+| `compute(source, getter, identity, op)` | `apply` 提取字段后用 `BinaryOperator` 归约，支持 BigDecimal 等任意类型 |
+
+```java
+class Order {
+    private Integer amount;
+    private BigDecimal price;
+    // getter 省略
+}
+
+List<Order> orders = Arrays.asList(
+        new Order(10, new BigDecimal("1.5")),
+        new Order(20, new BigDecimal("2.5")));
+
+// 方法引用取字段，内部调用 apply 提取后计算
+JStreamUtils.sum(orders, Order::getAmount);                  // 30.0
+JStreamUtils.sum(orders.stream(), Order::getAmount);         // 30.0，Stream 入参等价
+JStreamUtils.avg(orders, Order::getAmount);                  // 15.0
+JStreamUtils.maxBy(orders, Order::getAmount).orElse(null);   // amount=20 的 Order
+JStreamUtils.minBy(orders.stream(), Order::getAmount).orElse(null);
+
+// 原始类型特化版：getter 返回 int/long/double 时更直接
+JStreamUtils.sumInt(orders.stream(), Order::getAmount);      // 30
+
+// compute：apply 提取 + 自定义归约，BigDecimal 精确累加
+JStreamUtils.compute(orders, Order::getPrice,
+        BigDecimal.ZERO, BigDecimal::add);                   // 4.0
+
+// 空集合与 null 字段：sum/avg 返回 0，maxBy/minBy 返回 Optional.empty()
+JStreamUtils.sum(Collections.<Order>emptyList(), Order::getAmount); // 0.0
+JStreamUtils.maxBy(Collections.<Order>emptyList(), Order::getAmount); // Optional.empty
+```
+
+> 传 `null` 字面量时 `sum(null, ...)` 会因 Stream / Collection 重载二义而编译失败，需写成 `(Collection<Order>) null`。`sum` / `avg` 内部用 `doubleValue()` 转换，大数或高精度金额请用 `compute` + `BigDecimal::add`。
+
+### 9.8 JLambdaKit —— 行为抽象
+
+把后端高频行为模式封装为可复用构件：异常包装、资源管理、When 分支、Result 结果范式、重试、耗时统计、事件分发等。内含 9 个自定义函数式接口、7 个 `Throwing` 系列接口（`wrap()` 转 JDK 原生接口并保留 cause）以及 4 个实体/辅助类。
+
+```java
+// 受检异常包装：先声明 Throwing 接口变量，再调用 wrap() 转成 JDK 原生接口
+JLambdaKit.ThrowingFunction<String, Integer> throwing = Integer::parseInt;
+Function<String, Integer> parse = throwing.wrap();
+
+// 缓存、延迟求值、幂等
+JLambdaKit.MemoizedFunction<String, Integer> memo = JLambdaKit.memoize(String::length);
+memo.apply("abc"); memo.apply("abc"); memo.size();        // 1
+Supplier<Config> lazy = JLambdaKit.lazy(() -> loadConfig()); // 双重检查锁，只初始化一次
+Runnable once = JLambdaKit.runOnce(() -> sendMetrics());  // 多次调用只执行一次
+JLambdaKit.safeRun(() -> risky());                        // 静默执行，吞掉异常
+
+// using 资源管理：保证资源最终关闭
+String result = JLambdaKit.using(
+        () -> new FileInputStream("data.txt"),
+        in -> readAll(in),
+        in -> in.close());
+
+// When 链式分支，消除 if-else
+String level = JLambdaKit.<Integer, String>when(score)
+        .when(s -> s >= 90, s -> "A")
+        .when(s -> s >= 60, s -> "B")
+        .otherwise("C");
+
+// Result 结果范式：不靠异常做业务控制
+JLambdaKit.Result<Integer> res = JLambdaKit.Result.ok(21)
+        .map(n -> n * 2)
+        .onSuccess(n -> log.info("value={}", n));
+res.orElse(0);                                           // 42
+
+// 带索引遍历、Predicate/Consumer 组合
+JLambdaKit.forEachIndexed(names, (name, i) -> System.out.println(i + ": " + name));
+Predicate<Integer> positiveEven = JLambdaKit.and(n -> n > 0, n -> n % 2 == 0);
+Consumer<String> pipeline = JLambdaKit.chain(logger::info, notifier::send);
+
+// 重试、耗时统计、事件分发
+JLambdaKit.retry(3, 200, () -> callRemote());             // 最多 3 次，间隔 200ms
+JLambdaKit.retry(3, 200, e -> e instanceof IOException, () -> callRemote()); // 指定重试异常
+JLambdaKit.Pair<String, Long> cost = JLambdaKit.cost(() -> heavyTask());
+cost.getLeft(); cost.getRight();                         // 结果 + 耗时毫秒
+
+JLambdaKit.Dispatcher<String> dispatcher = new JLambdaKit.Dispatcher<String>()
+        .register(logger::info).register(notifier::send);
+dispatcher.dispatch("event");                            // 顺序通知全部监听者
+
+// 策略路由、转换器链
+JLambdaKit.StrategyRouter<String, Integer> router = new JLambdaKit.StrategyRouter<String, Integer>()
+        .register("add", ctx -> ctx.length())
+        .defaultStrategy(ctx -> 0);
+router.execute("add", "abc");                            // 3
+
+JLambdaKit.MapperChain<String, Integer> chain = new JLambdaKit.MapperChain<String, Integer>()
+        .add(s -> s == null ? null : Integer.valueOf(s))
+        .add(s -> s.length());
+chain.map("42");                                         // 42，第一个成功转换即返回
+```
+
+> `JLambdaKit` 的 `Throwing` 接口不能直接强转成 JDK 接口，必须调用 `wrap()`：
+> ```java
+> JLambdaKit.ThrowingFunction<String, Integer> throwing = Integer::parseInt;
+> Function<String, Integer> fn = throwing.wrap();
+> ```
 
 # **捐献 ☕**
 
