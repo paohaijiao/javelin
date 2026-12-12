@@ -77,7 +77,7 @@
 
 
 
-[2.9.0] - 2026-08-24
+[2.9.0] - 2026-12-12
 
 ## 新增功能
 - 新增 `JCollectionUtils ` `JCollectorUtils ` `JComparatorUtils `方法
