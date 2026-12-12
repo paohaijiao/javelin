@@ -103,6 +103,7 @@
     - [JStreamUtils - Stream Pipelines](#97-jstreamutils---stream-pipelines)
         - [Method Reference Field Calculation](#method-reference-field-calculation)
     - [JLambdaKit - Behavior Abstraction](#98-jlambdakit---behavior-abstraction)
+    - [JLambda - Safe Functions and Multiple Arguments](#99-jlambda---safe-functions-and-multiple-arguments)
 
 ## Chapter One：Overview
 
@@ -849,7 +850,17 @@ Map<String, Integer> byRegion = JNumberUtils.groupSum(orders, Order::getRegion, 
 Map<String, Integer> productByRegion = JNumberUtils.groupProduct(orders, Order::getRegion, Order::getAmount);
 List<Integer> top2 = JNumberUtils.topN(orders, Order::getAmount, 2);    // [120, 80]
 List<Integer> bottom1 = JNumberUtils.bottomN(orders, Order::getAmount, 1);
+
+// field method references: use the Field series when the getter returns Integer/Double/BigDecimal
+double sum2 = JNumberUtils.sumField(orders, Order::getAmount);        // 200.0
+double avg2 = JNumberUtils.avgField(orders, Order::getAmount);        // 100.0
+Order maxOrder = JNumberUtils.maxField(orders, Order::getAmount);     // Order with the largest amount
+Order minOrder = JNumberUtils.minField(orders, Order::getAmount);
+// computeField: apply a getter, then reduce with a BinaryOperator (precise BigDecimal accumulation)
+Integer total2 = JNumberUtils.computeField(orders, Order::getAmount, 0, Integer::sum);
 ```
+
+> `sum` / `sumAsLong` etc. use `ToIntFunction`/`ToLongFunction`, so the getter must return the matching primitive or wrapper. `sumField` / `avgField` / `maxField` / `minField` / `computeField` use `Function<T, ? extends Number>`, accepting any getter returning a `Number`. A null field value is treated as 0.
 
 ### 9.2 JMapperUtil - List Mapping
 
@@ -1114,6 +1125,41 @@ chain.map("42");                                         // 42, first successful
 > JLambdaKit.ThrowingFunction<String, Integer> throwing = Integer::parseInt;
 > Function<String, Integer> fn = throwing.wrap();
 > ```
+
+### 9.9 JLambda - Safe Functions and Multiple Arguments
+
+JLambda provides null-safe wrappers: `safeMap`, `safeBiFunction`, `safeFunction`, etc. They return a default value when the function yields null or throws a `RuntimeException`, without interrupting the flow.
+
+Java 8's `Function` accepts one argument and `BiFunction` is fixed at two. When the argument count varies, pack the arguments into a `List` and use `safeListFunction` / `safeApplyList`:
+
+```java
+// single-argument safe wrapper
+Function<String, Integer> safeParse = JLambda.safeFunction(Integer::parseInt, -1);
+safeParse.apply("42");    // 42
+safeParse.apply("bad");   // -1, no NumberFormatException thrown
+
+// fixed two arguments: safeBiFunction (falls back on exceptions and null)
+BiFunction<Integer, Integer, Integer> safeDiv = JLambda.safeBiFunction((a, b) -> a / b, 0);
+safeDiv.apply(8, 2);      // 4
+safeDiv.apply(8, 0);      // 0, ArithmeticException swallowed
+
+// multiple arguments: pack into a List, carried by Function<List<?>, R>
+Function<List<?>, Integer> sumAll = args -> {
+    int sum = 0;
+    for (Object arg : args) {
+        sum += ((Number) arg).intValue();
+    }
+    return sum;
+};
+JLambda.safeApplyList(Arrays.asList(1, 2, 3), sumAll, 0);         // 6
+JLambda.safeApplyList(Arrays.asList(1, "bad", 3), sumAll, 0);     // 0, fallback on exception
+
+// or wrap once into a reusable Function
+Function<List<?>, Integer> guarded = JLambda.safeListFunction(sumAll, -1);
+guarded.apply(Arrays.asList(10, 20));                             // 30
+```
+
+> For heterogeneous arguments such as `(String, Integer, Boolean)`, use a `List<Object>` and read by index inside the function. When the argument count is fixed and small, prefer `BiFunction` or a custom `@FunctionalInterface`.
 
 # **Generating Power with Love (and Caffeine) ☕**
 

@@ -68,14 +68,12 @@ class JCollectorUtilsTest {
 
     @Test
     void testSummaryStatistics() {
-        Map<String, java.util.IntSummaryStatistics> stats =
-                SALES.stream().collect(JCollectorUtils.summarizingIntBy(s -> s.region, s -> s.amount));
+        Map<String, java.util.IntSummaryStatistics> stats = SALES.stream().collect(JCollectorUtils.summarizingIntBy(s -> s.region, s -> s.amount));
         assertEquals(3, stats.get("east").getCount());
         assertEquals(20, stats.get("east").getMax());
         assertEquals(5, stats.get("east").getMin());
 
-        Map<String, java.util.LongSummaryStatistics> longStats =
-                SALES.stream().collect(JCollectorUtils.summarizingLongBy(s -> s.region, s -> (long) s.amount));
+        Map<String, java.util.LongSummaryStatistics> longStats = SALES.stream().collect(JCollectorUtils.summarizingLongBy(s -> s.region, s -> (long) s.amount));
         assertEquals(35L, longStats.get("east").getSum());
 
         Map<String, java.util.DoubleSummaryStatistics> doubleStats =

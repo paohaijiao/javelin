@@ -187,6 +187,27 @@ class JNumberUtilsTest {
                 () -> JNumberUtils.divide(Arrays.asList(ITEMS.get(0), new Item(1, 1L, 0.0, "c", 1)), Item::doubleVal));
     }
 
+    @Test
+    void testFieldMethodReferences() {
+        // Function<T, ? extends Number> 形式的方法引用，getter 返回包装类型
+        assertEquals(5D, JNumberUtils.sumField(ITEMS, item -> item.nullableVal), 0.0001);
+        assertEquals(5D / 3, JNumberUtils.avgField(ITEMS, item -> item.nullableVal), 0.0001);
+        assertEquals(7.5D, JNumberUtils.sumField(ITEMS, Item::doubleVal), 0.0001);
+
+        Item richest = JNumberUtils.maxField(ITEMS, Item::doubleVal);
+        assertEquals(4.0, richest.doubleVal, 0.0001);
+        Item poorest = JNumberUtils.minField(ITEMS, Item::doubleVal);
+        assertEquals(1.5, poorest.doubleVal, 0.0001);
+
+        assertEquals(15, JNumberUtils.computeField(ITEMS, Item::intVal, 0, Integer::sum).intValue());
+        assertEquals(java.math.BigDecimal.valueOf(7.5),
+                JNumberUtils.computeField(ITEMS, item -> java.math.BigDecimal.valueOf(item.doubleVal),
+                        java.math.BigDecimal.ZERO, java.math.BigDecimal::add));
+
+        assertEquals(0D, JNumberUtils.sumField(Collections.<Item>emptyList(), Item::doubleVal), 0.0001);
+        assertNull(JNumberUtils.maxField(Collections.<Item>emptyList(), Item::doubleVal));
+    }
+
     static class Item {
         final int intVal;
 

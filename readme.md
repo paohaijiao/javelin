@@ -105,6 +105,7 @@
     - [JStreamUtils Stream 管道](#97-jstreamutils--stream-管道)
         - [方法引用字段计算](#方法引用字段计算)
     - [JLambdaKit 行为抽象](#98-jlambdakit--行为抽象)
+    - [JLambda 安全函数与多参数](#99-jlambda-安全函数与多参数)
 
 ## 第一章：概述
 
@@ -846,7 +847,17 @@ Map<String, Integer> byRegion = JNumberUtils.groupSum(orders, Order::getRegion, 
 Map<String, Integer> productByRegion = JNumberUtils.groupProduct(orders, Order::getRegion, Order::getAmount);
 List<Integer> top2 = JNumberUtils.topN(orders, Order::getAmount, 2);    // [120, 80]
 List<Integer> bottom1 = JNumberUtils.bottomN(orders, Order::getAmount, 1);
+
+// 字段方法引用：getter 返回 Integer/Double/BigDecimal 等 Number 时用 Field 系列
+double sum2 = JNumberUtils.sumField(orders, Order::getAmount);        // 200.0
+double avg2 = JNumberUtils.avgField(orders, Order::getAmount);        // 100.0
+Order maxOrder = JNumberUtils.maxField(orders, Order::getAmount);     // 金额最大的 Order
+Order minOrder = JNumberUtils.minField(orders, Order::getAmount);
+// computeField：apply 提取 + BinaryOperator 归约，支持 BigDecimal 精确累加
+Integer total2 = JNumberUtils.computeField(orders, Order::getAmount, 0, Integer::sum);
 ```
+
+> `sum` / `sumAsLong` 等用 `ToIntFunction`/`ToLongFunction`，getter 需返回基本类型或对应包装类型；`sumField` / `avgField` / `maxField` / `minField` / `computeField` 用 `Function<T, ? extends Number>`，返回任意 `Number` 的 `Order::getAmount` 都能直接传。字段值为 null 按 0 处理。
 
 ### 9.2 JMapperUtil —— 列表映射
 
@@ -1110,6 +1121,41 @@ chain.map("42");                                         // 42，第一个成功
 > JLambdaKit.ThrowingFunction<String, Integer> throwing = Integer::parseInt;
 > Function<String, Integer> fn = throwing.wrap();
 > ```
+
+### 9.9 JLambda —— 安全函数与多参数
+
+JLambda 提供一组空安全包装：`safeMap`、`safeBiFunction`、`safeFunction` 等，返回 null 或抛 `RuntimeException` 时取默认值，不中断流程。
+
+Java 8 的 `Function` 只接受一个入参，`BiFunction` 固定两个。参数个数不确定时，把参数打包成 `List`，用 `safeListFunction` / `safeApplyList`：
+
+```java
+// 单参数安全包装
+Function<String, Integer> safeParse = JLambda.safeFunction(Integer::parseInt, -1);
+safeParse.apply("42");    // 42
+safeParse.apply("bad");   // -1，不抛 NumberFormatException
+
+// 固定两参：safeBiFunction（异常与 null 都回退默认值）
+BiFunction<Integer, Integer, Integer> safeDiv = JLambda.safeBiFunction((a, b) -> a / b, 0);
+safeDiv.apply(8, 2);      // 4
+safeDiv.apply(8, 0);      // 0，ArithmeticException 被兜住
+
+// 多参数：参数打包成 List，用 Function<List<?>, R> 承载
+Function<List<?>, Integer> sumAll = args -> {
+    int sum = 0;
+    for (Object arg : args) {
+        sum += ((Number) arg).intValue();
+    }
+    return sum;
+};
+JLambda.safeApplyList(Arrays.asList(1, 2, 3), sumAll, 0);         // 6
+JLambda.safeApplyList(Arrays.asList(1, "bad", 3), sumAll, 0);     // 0，异常回退默认值
+
+// 也可先包装成 Function 复用
+Function<List<?>, Integer> guarded = JLambda.safeListFunction(sumAll, -1);
+guarded.apply(Arrays.asList(10, 20));                             // 30
+```
+
+> 参数类型不同时（如 `(String, Integer, Boolean)`），用 `List<Object>` 打包并在函数内按下标取值；参数个数固定且较少时，仍推荐 `BiFunction` 或自定义 `@FunctionalInterface`。
 
 # **捐献 ☕**
 

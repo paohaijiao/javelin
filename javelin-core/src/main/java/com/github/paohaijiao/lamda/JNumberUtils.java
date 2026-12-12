@@ -686,4 +686,50 @@ public final class JNumberUtils {
                 .collect(Collectors.groupingBy(classifier,
                         Collectors.reducing(1, item -> getter.applyAsInt(item), (a, b) -> a * b)));
     }
+
+
+    public static <T> double sumField(List<T> list, Function<? super T, ? extends Number> getter) {
+        Objects.requireNonNull(getter, "getter must not be null");
+        if (isBlank(list)) return 0D;
+        return list.stream().filter(Objects::nonNull)
+                .mapToDouble(item -> numberValue(getter.apply(item))).sum();
+    }
+
+    public static <T> double avgField(List<T> list, Function<? super T, ? extends Number> getter) {
+        Objects.requireNonNull(getter, "getter must not be null");
+        if (isBlank(list)) return 0D;
+        return list.stream().filter(Objects::nonNull)
+                .mapToDouble(item -> numberValue(getter.apply(item))).average().orElse(0D);
+    }
+
+    public static <T> T maxField(List<T> list, Function<? super T, ? extends Number> getter) {
+        return extremeField(list, getter, true);
+    }
+
+    public static <T> T minField(List<T> list, Function<? super T, ? extends Number> getter) {
+        return extremeField(list, getter, false);
+    }
+
+    public static <T, R> R computeField(List<T> list, Function<? super T, ? extends R> getter, R identity, BinaryOperator<R> accumulator) {
+        Objects.requireNonNull(getter, "getter must not be null");
+        Objects.requireNonNull(accumulator, "accumulator must not be null");
+        if (isBlank(list)) return identity;
+        return list.stream().filter(Objects::nonNull).<R>map(getter).reduce(identity, accumulator);
+    }
+
+    private static <T> T extremeField(List<T> list, Function<? super T, ? extends Number> getter, boolean max) {
+        Objects.requireNonNull(getter, "getter must not be null");
+        if (isBlank(list)) return null;
+        return list.stream().filter(Objects::nonNull)
+                .filter(item -> getter.apply(item) != null)
+                .min((a, b) -> {
+                    double av = numberValue(getter.apply(a));
+                    double bv = numberValue(getter.apply(b));
+                    return max ? Double.compare(bv, av) : Double.compare(av, bv);
+                }).orElse(null);
+    }
+
+    private static double numberValue(Number value) {
+        return value == null ? 0D : value.doubleValue();
+    }
 }

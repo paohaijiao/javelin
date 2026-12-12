@@ -172,7 +172,6 @@ public class JLambda {
         return collection.parallelStream().map(mapper).collect(Collectors.toList());
     }
 
-    // ================ 空安全操作 ================
 
     /**
      * 空安全的 Optional 转换
@@ -185,13 +184,51 @@ public class JLambda {
      * 空安全的 BiFunction
      */
     public static <T, U, R> BiFunction<T, U, R> safeBiFunction(BiFunction<T, U, R> function, R defaultValue) {
+        Objects.requireNonNull(function, "function must not be null");
         return (t, u) -> {
             try {
-                return function.apply(t, u);
-            } catch (NullPointerException e) {
+                R result = function.apply(t, u);
+                return result == null ? defaultValue : result;
+            } catch (RuntimeException e) {
                 return defaultValue;
             }
         };
+    }
+
+    /**
+     * 空安全的 Function，返回 null 或抛异常时取默认值
+     */
+    public static <T, R> Function<T, R> safeFunction(Function<? super T, ? extends R> function, R defaultValue) {
+        Objects.requireNonNull(function, "function must not be null");
+        return t -> {
+            try {
+                R result = function.apply(t);
+                return result == null ? defaultValue : result;
+            } catch (RuntimeException e) {
+                return defaultValue;
+            }
+        };
+    }
+
+    /**
+     * 多参数安全包装：把参数打包成 List，用 Function&lt;List&lt;?&gt;, R&gt; 承载
+     */
+    public static <R> Function<List<?>, R> safeListFunction(Function<? super List<?>, ? extends R> function, R defaultValue) {
+        return safeFunction(function, defaultValue);
+    }
+
+    /**
+     * 立即执行单参数函数，异常或 null 时取默认值
+     */
+    public static <T, R> R safeApply(T arg, Function<? super T, ? extends R> function, R defaultValue) {
+        return safeFunction(function, defaultValue).apply(arg);
+    }
+
+    /**
+     * 立即执行多参数函数，参数以 List 传入
+     */
+    public static <R> R safeApplyList(List<?> args, Function<? super List<?>, ? extends R> function, R defaultValue) {
+        return safeFunction(function, defaultValue).apply(args);
     }
 
     /**
