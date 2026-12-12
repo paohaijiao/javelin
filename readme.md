@@ -106,6 +106,7 @@
         - [方法引用字段计算](#方法引用字段计算)
     - [JLambdaKit 行为抽象](#98-jlambdakit--行为抽象)
     - [JLambda 安全函数与多参数](#99-jlambda-安全函数与多参数)
+    - [同比环比计算 JYoYCalculator](#910-同比环比计算-jyoycalculator)
 
 ## 第一章：概述
 
@@ -1157,47 +1158,118 @@ guarded.apply(Arrays.asList(10, 20));                             // 30
 
 > 参数类型不同时（如 `(String, Integer, Boolean)`），用 `List<Object>` 打包并在函数内按下标取值；参数个数固定且较少时，仍推荐 `BiFunction` 或自定义 `@FunctionalInterface`。
 
-# **捐献 ☕**
+### 9.10 同比环比计算 —— JYoYCalculator
 
-感谢您使用这个开源项目！它完全免费并将持续维护，但开发者确实需要您的支持。
+「字段引用 + 接口」双模式：数据类实现 `JGrowthRateData` 后直接传 list；或者任意 POJO 传 getter/setter 方法引用，无需实现接口。增长率写回原对象，上期不存在或为 0 时置 null。
 
----
+#### 接口模式
 
-## **如何支持我们**
+```java
+public class MonthlyData implements JGrowthRateData<YearMonth> {
+    // getTimePoint / getValue / getGrowthRate / setGrowthRate / getGranularity
+}
 
-1. **请我喝杯咖啡**  
-   果这个项目为您节省了时间或金钱，请考虑通过小额捐赠支持我。
+List<MonthlyData> data = Arrays.asList(
+        new MonthlyData(2023, 5, 100.0),
+        new MonthlyData(2024, 5, 125.0));
 
-2. **您的捐赠用途**
+JYoYCalculator.calculateYearOverYearRatio(data);   // 2024-05 增长率 = 25.0
+JYoYCalculator.calculateChainRatio(data);          // 环比
+```
 
-- 维持项目运行的服务器成本.
-- 开发新功能以提供更多价值.
-- 优化文档以提升用户体验.
+#### 字段引用模式（任意 POJO）
 
-3. **每一分都很重要**  
-   即使是1分钱的捐赠也能激励我熬夜调试！
+```java
+class Sale {
+    private YearMonth month;
+    private Double amount;
+    private Double growthRate;
+    // getter / setter 省略
+}
 
-## **为什么捐赠?**
+List<Sale> sales = Arrays.asList(new Sale(YearMonth.of(2024, 1), 100.0), new Sale(YearMonth.of(2024, 2), 150.0));
 
-✔️ 保持项目永远免费且无广告.  
-✔️ 支持及时响应问题和社区咨询.  
-✔️ 实现计划中的未来功能.
+// 完整版：时间、数值、粒度 getter + 增长率 setter
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        sale -> JTimeGranularity.MONTHLY, Sale::setGrowthRate);
 
-感谢您成为让开源世界更美好的伙伴！
+// 固定粒度：省去 granularityGetter
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        JTimeGranularity.MONTHLY, Sale::setGrowthRate);
 
---- 
+// 自动推断粒度：由 YearMonth → MONTHLY、LocalDate → DAILY
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount, Sale::setGrowthRate);
+```
 
-### **补充说明**
+| 方法 | 说明 |
+|------|------|
+| `calculateChainRatio(list)` | 接口模式环比 |
+| `calculateYearOverYearRatio(list)` | 接口模式同比 |
+| `calculateChainRatio(list, timeGetter, valueGetter, granularityGetter, rateSetter)` | 字段引用模式环比 |
+| `calculateYearOverYearRatio(...)` | 字段引用模式同比，参数同上 |
+| `calculateChainRatioFn()` / `calculateYearOverYearRatioFn()` | 返回 `Function<List<D>, List<D>>`，可接入声明式管道 |
+| `calculateChainRatio(list, formula)` / `calculateYearOverYearRatio(list, formula)` | 接口模式自定义公式 |
+| `calculateChainRatio(list, defaultFunction, formula)` | 接口模式默认值 + 自定义公式 |
+| 字段引用模式各重载 | 末尾追加 `formula`，或先 `defaultFunction` 再 `formula` |
 
-- 本项目和产品维护.
-- 您的支持确保其可持续性和成长 .
+#### 默认值初始化
 
----
+对比期数据缺失（或上期为 0）导致增长率算不出来时，可传 `defaultFunction` 初始化。它是 `Function<D, Double>`，接收当前数据项，返回默认增长率；正常算出增长率的不会调用它。
 
-## **🌟 立即支持**
+```java
+// 接口模式：首期填 0
+JYoYCalculator.calculateChainRatio(data, item -> 0.0);
+JYoYCalculator.calculateYearOverYearRatio(data, item -> 0.0);
 
-赞助时欢迎通过 [email](mailto:goudingcheng@gmail.com) 留言。您的名字将被列入项目README文件的 **"特别感谢"** 名单中！
-![Ali Pay](./pay/alipay.jpg)
-![Wechat Pay](./pay/wechat.jpg)
+// 字段引用模式：按当前值初始化，完整粒度版
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        sale -> JTimeGranularity.MONTHLY, Sale::setGrowthRate,
+        sale -> 0.0);
 
----
+// 固定粒度 / 自动推断版同样有带 defaultFunction 的重载
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        JTimeGranularity.MONTHLY, Sale::setGrowthRate, sale -> 0.0);
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount, Sale::setGrowthRate, sale -> 0.0);
+```
+
+#### 自定义公式
+
+默认口径是 `(current - previous) / previous * 100`，对应常量 `JGrowthRateFormula.STANDARD`。需要改成绝对差值、倍数等口径时，传 `JGrowthRateFormula`：`apply(current, previous)` 的两个参数分别是当期值和对比期值。对比期缺失或上期为 0 时公式不会被调用，此时仍可叠加 `defaultFunction`。
+
+```java
+// 接口模式：绝对差值 / 倍数
+JYoYCalculator.calculateChainRatio(data, (current, previous) -> current - previous);
+JYoYCalculator.calculateYearOverYearRatio(data, (current, previous) -> current / previous);
+
+// 接口模式：默认值 + 公式
+JYoYCalculator.calculateChainRatio(data, item -> 0.0, (current, previous) -> current - previous);
+
+// 字段引用模式：完整粒度版
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        sale -> JTimeGranularity.MONTHLY, Sale::setGrowthRate,
+        (current, previous) -> current - previous);
+
+// 固定粒度 / 自动推断版同样支持
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        JTimeGranularity.MONTHLY, Sale::setGrowthRate,
+        (current, previous) -> current - previous);
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount, Sale::setGrowthRate,
+        (current, previous) -> current - previous);
+
+// 放进声明式管道
+Function<List<MonthlyData>, List<MonthlyData>> fn =
+        JYoYCalculator.calculateChainRatioFn((current, previous) -> current - previous);
+```
+
+> 顺序固定为 `defaultFunction` 在前、`formula` 在后；两个函数可单独传，也可一起传。
+
+> 一组数据可混合不同粒度，内部按粒度分组独立计算；`DAILY`/`WEEKLY`/`MONTHLY`/`QUARTERLY`/`YEARLY` 均支持。

@@ -16,8 +16,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class JCollectorUtilsTest {
 
     static class Sale {
+
         final String region;
+
         final String product;
+
         final int amount;
 
         Sale(String region, String product, int amount) {
@@ -58,6 +61,7 @@ class JCollectorUtilsTest {
     @Test
     void testCollectorsUsableWithStream() {
         Map<String, Integer> sums = SALES.stream().collect(JCollectorUtils.summingIntBy(s -> s.region, s -> s.amount));
+
         assertEquals(Integer.valueOf(35), sums.get("east"));
 
         List<Sale> distinct = SALES.stream().collect(JCollectorUtils.distinctBy(s -> s.product));
@@ -76,8 +80,7 @@ class JCollectorUtilsTest {
         Map<String, java.util.LongSummaryStatistics> longStats = SALES.stream().collect(JCollectorUtils.summarizingLongBy(s -> s.region, s -> (long) s.amount));
         assertEquals(35L, longStats.get("east").getSum());
 
-        Map<String, java.util.DoubleSummaryStatistics> doubleStats =
-                SALES.stream().collect(JCollectorUtils.summarizingDoubleBy(s -> s.region, s -> (double) s.amount));
+        Map<String, java.util.DoubleSummaryStatistics> doubleStats = SALES.stream().collect(JCollectorUtils.summarizingDoubleBy(s -> s.region, s -> (double) s.amount));
         assertEquals(35.0, doubleStats.get("east").getSum(), 0.0001);
     }
 

@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
 
 public class JMultiGranularityTest {
     @Test
@@ -17,8 +16,7 @@ public class JMultiGranularityTest {
         mixedData.add(new MonthlyData(YearMonth.of(2024, 2), 200.0));
         mixedData.add(new MonthlyData(YearMonth.of(2024, 3), 300.0));
         mixedData.add(new MonthlyData(YearMonth.of(2024, 4), 400.0));
-        Function<List<MonthlyData>, List<MonthlyData>> chainRatio = JYoYCalculator.calculateChainRatio();
-        List<MonthlyData> chainResults = chainRatio.apply(mixedData);
+        List<MonthlyData> chainResults = JYoYCalculator.calculateChainRatio(mixedData);
         chainResults.forEach(System.out::println);
 
     }

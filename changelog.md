@@ -82,4 +82,4 @@
 ## 新增功能
 - 新增 `JCollectionUtils ` `JCollectorUtils ` `JComparatorUtils `方法
 - 新增 `JLambdaKit ` `JStreamUtils `方法
-
+- 优化 `yoy 同比环比 `方法

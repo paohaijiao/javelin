@@ -104,6 +104,7 @@
         - [Method Reference Field Calculation](#method-reference-field-calculation)
     - [JLambdaKit - Behavior Abstraction](#98-jlambdakit---behavior-abstraction)
     - [JLambda - Safe Functions and Multiple Arguments](#99-jlambda---safe-functions-and-multiple-arguments)
+    - [YoY / MoM Calculation - JYoYCalculator](#910-yoy--mom-calculation---jyoycalculator)
 
 ## Chapter One：Overview
 
@@ -1160,6 +1161,124 @@ guarded.apply(Arrays.asList(10, 20));                             // 30
 ```
 
 > For heterogeneous arguments such as `(String, Integer, Boolean)`, use a `List<Object>` and read by index inside the function. When the argument count is fixed and small, prefer `BiFunction` or a custom `@FunctionalInterface`.
+
+### 9.10 YoY / MoM Calculation - JYoYCalculator
+
+Modeled on `JTreeUtil`'s "field reference + interface" dual mode: a data class implements `JGrowthRateData` and you pass just the list, or any POJO passes getter/setter method references without implementing anything. The growth rate is written back to the original object; when the previous period is missing or zero it is set to null.
+
+#### Interface Mode
+
+```java
+public class MonthlyData implements JGrowthRateData<YearMonth> {
+    // getTimePoint / getValue / getGrowthRate / setGrowthRate / getGranularity
+}
+
+List<MonthlyData> data = Arrays.asList(
+        new MonthlyData(2023, 5, 100.0),
+        new MonthlyData(2024, 5, 125.0));
+
+JYoYCalculator.calculateYearOverYearRatio(data);   // 2024-05 growth = 25.0
+JYoYCalculator.calculateChainRatio(data);          // month-over-month
+```
+
+#### Field Reference Mode (any POJO)
+
+```java
+class Sale {
+    private YearMonth month;
+    private Double amount;
+    private Double growthRate;
+    // getters / setters omitted
+}
+
+List<Sale> sales = Arrays.asList(
+        new Sale(YearMonth.of(2024, 1), 100.0),
+        new Sale(YearMonth.of(2024, 2), 150.0));
+
+// full form: time, value, granularity getters + growth-rate setter
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        sale -> JTimeGranularity.MONTHLY, Sale::setGrowthRate);
+
+// fixed granularity: granularityGetter omitted
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        JTimeGranularity.MONTHLY, Sale::setGrowthRate);
+
+// auto-detect granularity: YearMonth → MONTHLY, LocalDate → DAILY
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount, Sale::setGrowthRate);
+```
+
+| Method | Description |
+|--------|-------------|
+| `calculateChainRatio(list)` | MoM, interface mode |
+| `calculateYearOverYearRatio(list)` | YoY, interface mode |
+| `calculateChainRatio(list, timeGetter, valueGetter, granularityGetter, rateSetter)` | MoM, field reference mode |
+| `calculateYearOverYearRatio(...)` | YoY, field reference mode, same arguments |
+| `calculateChainRatioFn()` / `calculateYearOverYearRatioFn()` | Returns `Function<List<D>, List<D>>` for declarative pipelines |
+| `calculateChainRatio(list, formula)` / `calculateYearOverYearRatio(list, formula)` | Custom formula, interface mode |
+| `calculateChainRatio(list, defaultFunction, formula)` | Interface mode with default value and custom formula |
+| All field-reference overloads | Accept `formula` at the end, or `defaultFunction` followed by `formula` |
+
+#### Default Value Initialization
+
+When the comparison period is missing (or the previous value is zero) and the growth rate cannot be computed, pass a `defaultFunction` to initialize it. It is a `Function<D, Double>` receiving the current item and returning the default rate; items with a valid comparison never call it.
+
+```java
+// interface mode: fill the first period with 0
+JYoYCalculator.calculateChainRatio(data, item -> 0.0);
+JYoYCalculator.calculateYearOverYearRatio(data, item -> 0.0);
+
+// field reference mode: initialize from the current value, full granularity form
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        sale -> JTimeGranularity.MONTHLY, Sale::setGrowthRate,
+        sale -> 0.0);
+
+// fixed-granularity and auto-detect overloads also accept defaultFunction
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        JTimeGranularity.MONTHLY, Sale::setGrowthRate, sale -> 0.0);
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount, Sale::setGrowthRate, sale -> 0.0);
+```
+
+#### Custom Formula
+
+The default formula is `(current - previous) / previous * 100`, exposed as `JGrowthRateFormula.STANDARD`. To use a different definition (absolute difference, ratio, etc.), pass a `JGrowthRateFormula`: `apply(current, previous)` receives the current value and the comparison-period value. The formula is not called when the comparison period is missing or the previous value is zero; `defaultFunction` can still be combined with it.
+
+```java
+// interface mode: absolute difference / ratio
+JYoYCalculator.calculateChainRatio(data, (current, previous) -> current - previous);
+JYoYCalculator.calculateYearOverYearRatio(data, (current, previous) -> current / previous);
+
+// interface mode: default value + formula
+JYoYCalculator.calculateChainRatio(data, item -> 0.0, (current, previous) -> current - previous);
+
+// field reference mode: full granularity form
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        sale -> JTimeGranularity.MONTHLY, Sale::setGrowthRate,
+        (current, previous) -> current - previous);
+
+// fixed-granularity and auto-detect overloads also accept a formula
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount,
+        JTimeGranularity.MONTHLY, Sale::setGrowthRate,
+        (current, previous) -> current - previous);
+JYoYCalculator.calculateChainRatio(
+        sales, Sale::getMonth, Sale::getAmount, Sale::setGrowthRate,
+        (current, previous) -> current - previous);
+
+// declarative pipeline
+Function<List<MonthlyData>, List<MonthlyData>> fn =
+        JYoYCalculator.calculateChainRatioFn((current, previous) -> current - previous);
+```
+
+> Argument order is fixed: `defaultFunction` first, then `formula`. Either can be passed alone or together.
+
+> One dataset may mix granularities; calculation is grouped by granularity internally. `DAILY` / `WEEKLY` / `MONTHLY` / `QUARTERLY` / `YEARLY` are all supported.
 
 # **Generating Power with Love (and Caffeine) ☕**
 
