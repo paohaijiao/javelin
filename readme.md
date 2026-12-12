@@ -107,6 +107,7 @@
     - [JLambdaKit 行为抽象](#98-jlambdakit--行为抽象)
     - [JLambda 安全函数与多参数](#99-jlambda-安全函数与多参数)
     - [同比环比计算 JYoYCalculator](#910-同比环比计算-jyoycalculator)
+    - [JQuickRow 时间类型与通用转换](#911-jquickrow-时间类型与通用转换)
 
 ## 第一章：概述
 
@@ -1273,3 +1274,43 @@ Function<List<MonthlyData>, List<MonthlyData>> fn =
 > 顺序固定为 `defaultFunction` 在前、`formula` 在后；两个函数可单独传，也可一起传。
 
 > 一组数据可混合不同粒度，内部按粒度分组独立计算；`DAILY`/`WEEKLY`/`MONTHLY`/`QUARTERLY`/`YEARLY` 均支持。
+
+### 9.11 JQuickRow 时间类型与通用转换
+
+`JQuickRow` 新增 `LocalDate`、`LocalTime`、`LocalDateTime`、`ZonedDateTime`、`Instant` 五类便捷读取方法，每种都提供四种形式：直接读取、带默认值、带格式 pattern、带自定义转换函数。`JValueConvertFunction<T>` 是通用函数式转换接口，不局限于时间类型；基础 getter 也已支持它。
+
+#### 时间类型便捷方法
+
+```java
+JQuickRow row = new JQuickRow();
+row.put("birthday", "2024-02-03");
+row.put("createdAt", "2024-02-03 11:22:33");
+row.put("instant", "2024-02-03T03:22:33Z");
+
+LocalDate birthday = row.getLocalDate("birthday");
+LocalTime fallbackTime = row.getLocalTime("missing", LocalTime.MIDNIGHT);
+LocalDateTime createdAt = row.getLocalDateTime("createdAt", "yyyy-MM-dd HH:mm:ss");
+ZonedDateTime zoned = row.getZonedDateTime("createdAt", "yyyy-MM-dd HH:mm:ss");
+Instant instant = row.getInstant("instant");
+```
+
+支持直接存放 `java.time` 对象，也支持 `Date`/`Calendar`、`Instant`、ISO 字符串以及常见 `java.sql` 日期时间类型；解析失败返回 `null`，带默认值时返回默认值。
+
+#### 通用函数式转换
+
+```java
+JValueConvertFunction<Integer> toInt = value -> Integer.parseInt(value.toString());
+
+Integer age = row.getObject("age", toInt);
+String ageText = row.getString("age", value -> value.toString(), "N/A");
+Long id = row.getLong("id", value -> Long.valueOf(value.toString()), 0L);
+Boolean active = row.getBoolean("active", value -> "1".equals(value.toString()), Boolean.FALSE);
+Date created = row.getDate("createdAt", value -> Date.from(
+        LocalDateTime.parse(value.toString())
+                .atZone(ZoneId.systemDefault()).toInstant()));
+
+// 通用 getAs 入口，可转换任意类型
+User user = row.getAs("user", value -> User.from(value.toString()));
+```
+
+`getObject`、`getString`、`getInt`、`getLong`、`getDouble`、`getBoolean`、`getDate` 都新增了 `(column, converter)` 与 `(column, converter, defaultValue)` 重载。列为 `null`、转换器返回 `null` 或转换器抛异常时，无默认值返回 `null`，有默认值则返回默认值。

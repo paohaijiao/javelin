@@ -17,14 +17,22 @@ package com.github.paohaijiao.statement;
 
 
 import com.github.paohaijiao.console.JConsole;
+import com.github.paohaijiao.function.JValueConvertFunction;
 import com.github.paohaijiao.statement.asm.JQuickRowOptimizer;
 import com.github.paohaijiao.statement.asm.JQuickRowToBeanConverter;
-import com.github.paohaijiao.statement.asm.JQuickRowToRowsEnhancer;
-import com.github.paohaijiao.util.JReflectionUtils;
+
 
 import java.io.Serializable;
 import java.lang.reflect.Field;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -37,6 +45,16 @@ public class JQuickRow implements Map<String, Object> , Serializable {
     private static final Map<Class<?>, List<Field>> FIELD_CACHE = new ConcurrentHashMap<>();
 
     private static final JConsole console = JConsole.initConsoleEnvironment();
+
+    private static final JValueConvertFunction<LocalDate> LOCAL_DATE_CONVERTER = JQuickRow::toLocalDate;
+
+    private static final JValueConvertFunction<LocalTime> LOCAL_TIME_CONVERTER = JQuickRow::toLocalTime;
+
+    private static final JValueConvertFunction<LocalDateTime> LOCAL_DATE_TIME_CONVERTER = JQuickRow::toLocalDateTime;
+
+    private static final JValueConvertFunction<ZonedDateTime> ZONED_DATE_TIME_CONVERTER = JQuickRow::toZonedDateTime;
+
+    private static final JValueConvertFunction<Instant> INSTANT_CONVERTER = JQuickRow::toInstant;
 
 
     /**
@@ -235,7 +253,7 @@ public class JQuickRow implements Map<String, Object> , Serializable {
      * @throws ClassCastException
      */
     public Object getObject(String columnName) {
-        return (Object) data.get(columnName);
+        return data.get(columnName);
     }
     /**
      * Gets the value for the specified column with default value if null.
@@ -308,6 +326,112 @@ public class JQuickRow implements Map<String, Object> , Serializable {
         Boolean value = getBoolean(columnName);
         return value != null ? value : defaultValue;
     }
+
+    /**
+     * Gets the value with a generic converter.
+     */
+    public <T> T getObject(String columnName, JValueConvertFunction<T> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value with a generic converter and fallback.
+     */
+    public <T> T getObject(String columnName, JValueConvertFunction<T> converter, T defaultValue) {
+        T value = getObject(columnName, converter);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as String with a converter.
+     */
+    public String getString(String columnName, JValueConvertFunction<String> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value as String with a converter and fallback.
+     */
+    public String getString(String columnName, JValueConvertFunction<String> converter, String defaultValue) {
+        String value = getString(columnName, converter);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as Integer with a converter.
+     */
+    public Integer getInt(String columnName, JValueConvertFunction<Integer> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value as Integer with a converter and fallback.
+     */
+    public Integer getInt(String columnName, JValueConvertFunction<Integer> converter, Integer defaultValue) {
+        Integer value = getInt(columnName, converter);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as Long with a converter.
+     */
+    public Long getLong(String columnName, JValueConvertFunction<Long> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value as Long with a converter and fallback.
+     */
+    public Long getLong(String columnName, JValueConvertFunction<Long> converter, Long defaultValue) {
+        Long value = getLong(columnName, converter);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as Double with a converter.
+     */
+    public Double getDouble(String columnName, JValueConvertFunction<Double> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value as Double with a converter and fallback.
+     */
+    public Double getDouble(String columnName, JValueConvertFunction<Double> converter, Double defaultValue) {
+        Double value = getDouble(columnName, converter);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as Boolean with a converter.
+     */
+    public Boolean getBoolean(String columnName, JValueConvertFunction<Boolean> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value as Boolean with a converter and fallback.
+     */
+    public Boolean getBoolean(String columnName, JValueConvertFunction<Boolean> converter, Boolean defaultValue) {
+        Boolean value = getBoolean(columnName, converter);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as Date with a converter.
+     */
+    public Date getDate(String columnName, JValueConvertFunction<Date> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value as Date with a converter and fallback.
+     */
+    public Date getDate(String columnName, JValueConvertFunction<Date> converter, Date defaultValue) {
+        Date value = getDate(columnName, converter);
+        return value != null ? value : defaultValue;
+    }
+
     /**
      * Gets the value as String, converting if necessary.
      *
@@ -463,6 +587,11 @@ public class JQuickRow implements Map<String, Object> , Serializable {
         if (type == Boolean.class) return (T) toBoolean(value);
         if (type == Short.class) return (T) toShort(value);
         if (type == Byte.class) return (T) toByte(value);
+        if (type == LocalDate.class) return (T) toLocalDate(value);
+        if (type == LocalTime.class) return (T) toLocalTime(value);
+        if (type == LocalDateTime.class) return (T) toLocalDateTime(value);
+        if (type == ZonedDateTime.class) return (T) toZonedDateTime(value);
+        if (type == Instant.class) return (T) toInstant(value);
         if (type == Date.class && value instanceof String) return (T) toDate((String) value);
         return null;
     }
@@ -691,45 +820,148 @@ public class JQuickRow implements Map<String, Object> , Serializable {
     }
 
     /**
-     * Gets the value as LocalDate (requires Java 8+).
-     *
-     * @param columnName the column name
-     * @return the LocalDate value, or null
+     * Gets the value as LocalDate.
      */
-    public java.time.LocalDate getLocalDate(String columnName) {
-        Object value = data.get(columnName);
-        if (value instanceof java.time.LocalDate) return (java.time.LocalDate) value;
-        if (value instanceof Date) return ((Date) value).toInstant()
-                .atZone(java.time.ZoneId.systemDefault()).toLocalDate();
-        if (value instanceof String) {
-            try {
-                return java.time.LocalDate.parse((String) value);
-            } catch (java.time.format.DateTimeParseException e) {
-                return null;
-            }
-        }
-        return null;
+    public LocalDate getLocalDate(String columnName) {
+        return convertColumn(columnName, LOCAL_DATE_CONVERTER);
     }
 
     /**
-     * Gets the value as LocalDateTime (requires Java 8+).
-     *
-     * @param columnName the column name
-     * @return the LocalDateTime value, or null
+     * Gets the value as LocalDate with a fallback.
      */
-    public java.time.LocalDateTime getLocalDateTime(String columnName) {
-        Object value = data.get(columnName);
-        if (value instanceof java.time.LocalDateTime) return (java.time.LocalDateTime) value;
-        if (value instanceof Date) return ((Date) value).toInstant()
-                .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime();
-        if (value instanceof String) {
-            try {
-                return java.time.LocalDateTime.parse((String) value);
-            } catch (java.time.format.DateTimeParseException e) {
-                return null;
-            }
-        }
-        return null;
+    public LocalDate getLocalDate(String columnName, LocalDate defaultValue) {
+        LocalDate value = getLocalDate(columnName);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as LocalDate using the given date pattern.
+     */
+    public LocalDate getLocalDate(String columnName, String pattern) {
+        return toLocalDate(data.get(columnName), pattern);
+    }
+
+    /**
+     * Gets the value as LocalDate using a custom converter.
+     */
+    public LocalDate getLocalDate(String columnName, JValueConvertFunction<LocalDate> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value as LocalTime.
+     */
+    public LocalTime getLocalTime(String columnName) {
+        return convertColumn(columnName, LOCAL_TIME_CONVERTER);
+    }
+
+    /**
+     * Gets the value as LocalTime with a fallback.
+     */
+    public LocalTime getLocalTime(String columnName, LocalTime defaultValue) {
+        LocalTime value = getLocalTime(columnName);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as LocalTime using the given time pattern.
+     */
+    public LocalTime getLocalTime(String columnName, String pattern) {
+        return toLocalTime(data.get(columnName), pattern);
+    }
+
+    /**
+     * Gets the value as LocalTime using a custom converter.
+     */
+    public LocalTime getLocalTime(String columnName, JValueConvertFunction<LocalTime> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value as LocalDateTime.
+     */
+    public LocalDateTime getLocalDateTime(String columnName) {
+        return convertColumn(columnName, LOCAL_DATE_TIME_CONVERTER);
+    }
+
+    /**
+     * Gets the value as LocalDateTime with a fallback.
+     */
+    public LocalDateTime getLocalDateTime(String columnName, LocalDateTime defaultValue) {
+        LocalDateTime value = getLocalDateTime(columnName);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as LocalDateTime using the given date-time pattern.
+     */
+    public LocalDateTime getLocalDateTime(String columnName, String pattern) {
+        return toLocalDateTime(data.get(columnName), pattern);
+    }
+
+    /**
+     * Gets the value as LocalDateTime using a custom converter.
+     */
+    public LocalDateTime getLocalDateTime(String columnName, JValueConvertFunction<LocalDateTime> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value as ZonedDateTime.
+     */
+    public ZonedDateTime getZonedDateTime(String columnName) {
+        return convertColumn(columnName, ZONED_DATE_TIME_CONVERTER);
+    }
+
+    /**
+     * Gets the value as ZonedDateTime with a fallback.
+     */
+    public ZonedDateTime getZonedDateTime(String columnName, ZonedDateTime defaultValue) {
+        ZonedDateTime value = getZonedDateTime(columnName);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as ZonedDateTime using the given pattern.
+     */
+    public ZonedDateTime getZonedDateTime(String columnName, String pattern) {
+        return toZonedDateTime(data.get(columnName), pattern);
+    }
+
+    /**
+     * Gets the value as ZonedDateTime using a custom converter.
+     */
+    public ZonedDateTime getZonedDateTime(String columnName, JValueConvertFunction<ZonedDateTime> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value as Instant.
+     */
+    public Instant getInstant(String columnName) {
+        return convertColumn(columnName, INSTANT_CONVERTER);
+    }
+
+    /**
+     * Gets the value as Instant with a fallback.
+     */
+    public Instant getInstant(String columnName, Instant defaultValue) {
+        Instant value = getInstant(columnName);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets the value as Instant using the given pattern.
+     */
+    public Instant getInstant(String columnName, String pattern) {
+        return toInstant(data.get(columnName), pattern);
+    }
+
+    /**
+     * Gets the value as Instant using a custom converter.
+     */
+    public Instant getInstant(String columnName, JValueConvertFunction<Instant> converter) {
+        return convertColumn(columnName, converter);
     }
 
 
@@ -811,6 +1043,280 @@ public class JQuickRow implements Map<String, Object> , Serializable {
             }
         }
     }
+
+    private <T> T convertColumn(String columnName, JValueConvertFunction<T> converter) {
+        return convertValue(data.get(columnName), converter);
+    }
+
+    private static <T> T convertValue(Object value, JValueConvertFunction<T> converter) {
+        if (value == null || converter == null) {
+            return null;
+        }
+        try {
+            return converter.convert(value);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
+    private static LocalDate toLocalDate(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof LocalDate) {
+            return (LocalDate) value;
+        }
+        if (value instanceof LocalDateTime) {
+            return ((LocalDateTime) value).toLocalDate();
+        }
+        if (value instanceof ZonedDateTime) {
+            return ((ZonedDateTime) value).toLocalDate();
+        }
+        if (value instanceof OffsetDateTime) {
+            return ((OffsetDateTime) value).toLocalDate();
+        }
+        Instant instant = toInstant(value);
+        if (instant != null) {
+            return instant.atZone(ZoneId.systemDefault()).toLocalDate();
+        }
+        if (value instanceof CharSequence) {
+            try {
+                return LocalDate.parse(value.toString().trim());
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static LocalDate toLocalDate(Object value, String pattern) {
+        if (value instanceof CharSequence && hasText(pattern)) {
+            try {
+                return LocalDate.parse(value.toString().trim(), DateTimeFormatter.ofPattern(pattern));
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return toLocalDate(value);
+    }
+
+    private static LocalTime toLocalTime(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof LocalTime) {
+            return (LocalTime) value;
+        }
+        if (value instanceof LocalDateTime) {
+            return ((LocalDateTime) value).toLocalTime();
+        }
+        if (value instanceof ZonedDateTime) {
+            return ((ZonedDateTime) value).toLocalTime();
+        }
+        if (value instanceof OffsetDateTime) {
+            return ((OffsetDateTime) value).toLocalTime();
+        }
+        Instant instant = toInstant(value);
+        if (instant != null) {
+            return instant.atZone(ZoneId.systemDefault()).toLocalTime();
+        }
+        if (value instanceof CharSequence) {
+            try {
+                return LocalTime.parse(value.toString().trim());
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static LocalTime toLocalTime(Object value, String pattern) {
+        if (value instanceof CharSequence && hasText(pattern)) {
+            try {
+                return LocalTime.parse(value.toString().trim(), DateTimeFormatter.ofPattern(pattern));
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return toLocalTime(value);
+    }
+
+    private static LocalDateTime toLocalDateTime(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof LocalDateTime) {
+            return (LocalDateTime) value;
+        }
+        if (value instanceof LocalDate) {
+            return ((LocalDate) value).atStartOfDay();
+        }
+        if (value instanceof ZonedDateTime) {
+            return ((ZonedDateTime) value).toLocalDateTime();
+        }
+        if (value instanceof OffsetDateTime) {
+            return ((OffsetDateTime) value).toLocalDateTime();
+        }
+        Instant instant = toInstant(value);
+        if (instant != null) {
+            return instant.atZone(ZoneId.systemDefault()).toLocalDateTime();
+        }
+        if (value instanceof CharSequence) {
+            try {
+                return LocalDateTime.parse(value.toString().trim());
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static LocalDateTime toLocalDateTime(Object value, String pattern) {
+        if (value instanceof CharSequence && hasText(pattern)) {
+            String text = value.toString().trim();
+            DateTimeFormatter formatter = DateTimeFormatter.ofPattern(pattern);
+            try {
+                return LocalDateTime.parse(text, formatter);
+            } catch (RuntimeException ignored) {
+                try {
+                    return LocalDate.parse(text, formatter).atStartOfDay();
+                } catch (RuntimeException e) {
+                    return null;
+                }
+            }
+        }
+        return toLocalDateTime(value);
+    }
+
+    private static ZonedDateTime toZonedDateTime(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof ZonedDateTime) {
+            return (ZonedDateTime) value;
+        }
+        if (value instanceof OffsetDateTime) {
+            return ((OffsetDateTime) value).toZonedDateTime();
+        }
+        if (value instanceof LocalDateTime) {
+            return ((LocalDateTime) value).atZone(ZoneId.systemDefault());
+        }
+        if (value instanceof LocalDate) {
+            return ((LocalDate) value).atStartOfDay(ZoneId.systemDefault());
+        }
+        Instant instant = toInstant(value);
+        if (instant != null) {
+            return instant.atZone(ZoneId.systemDefault());
+        }
+        if (value instanceof CharSequence) {
+            try {
+                return ZonedDateTime.parse(value.toString().trim());
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static ZonedDateTime toZonedDateTime(Object value, String pattern) {
+        if (value instanceof CharSequence && hasText(pattern)) {
+            String text = value.toString().trim();
+            DateTimeFormatter formatter = DateTimeFormatter.ofPattern(pattern);
+            try {
+                return ZonedDateTime.parse(text, formatter);
+            } catch (RuntimeException ignored) {
+                try {
+                    return LocalDateTime.parse(text, formatter).atZone(ZoneId.systemDefault());
+                } catch (RuntimeException ignoredToo) {
+                    try {
+                        return LocalDate.parse(text, formatter).atStartOfDay(ZoneId.systemDefault());
+                    } catch (RuntimeException e) {
+                        return null;
+                    }
+                }
+            }
+        }
+        return toZonedDateTime(value);
+    }
+
+    private static Instant toInstant(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Instant) {
+            return (Instant) value;
+        }
+        if (value instanceof java.sql.Timestamp) {
+            return ((java.sql.Timestamp) value).toInstant();
+        }
+        if (value instanceof java.sql.Date) {
+            return ((java.sql.Date) value).toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant();
+        }
+        if (value instanceof java.sql.Time) {
+            return new Date(((java.sql.Time) value).getTime()).toInstant();
+        }
+        if (value instanceof Date) {
+            return ((Date) value).toInstant();
+        }
+        if (value instanceof Calendar) {
+            return ((Calendar) value).toInstant();
+        }
+        if (value instanceof ZonedDateTime) {
+            return ((ZonedDateTime) value).toInstant();
+        }
+        if (value instanceof OffsetDateTime) {
+            return ((OffsetDateTime) value).toInstant();
+        }
+        if (value instanceof LocalDateTime) {
+            return ((LocalDateTime) value).atZone(ZoneId.systemDefault()).toInstant();
+        }
+        if (value instanceof LocalDate) {
+            return ((LocalDate) value).atStartOfDay(ZoneId.systemDefault()).toInstant();
+        }
+        if (value instanceof CharSequence) {
+            String text = value.toString().trim();
+            try {
+                return Instant.parse(text);
+            } catch (RuntimeException ignored) {
+                try {
+                    return LocalDateTime.parse(text).atZone(ZoneId.systemDefault()).toInstant();
+                } catch (RuntimeException ignoredToo) {
+                    try {
+                        return LocalDate.parse(text).atStartOfDay(ZoneId.systemDefault()).toInstant();
+                    } catch (RuntimeException e) {
+                        return null;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Instant toInstant(Object value, String pattern) {
+        if (value instanceof CharSequence && hasText(pattern)) {
+            String text = value.toString().trim();
+            DateTimeFormatter formatter = DateTimeFormatter.ofPattern(pattern);
+            try {
+                return Instant.from(formatter.parse(text));
+            } catch (RuntimeException ignored) {
+                try {
+                    return LocalDateTime.parse(text, formatter).atZone(ZoneId.systemDefault()).toInstant();
+                } catch (RuntimeException ignoredToo) {
+                    try {
+                        return LocalDate.parse(text, formatter).atStartOfDay(ZoneId.systemDefault()).toInstant();
+                    } catch (RuntimeException e) {
+                        return null;
+                    }
+                }
+            }
+        }
+        return toInstant(value);
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -873,7 +1379,6 @@ public class JQuickRow implements Map<String, Object> , Serializable {
     public <T> List<T> toBeans(List<JQuickRow> rows, Class<T> clazz) {
         return toBeanList(rows, clazz);
     }
-    @SafeVarargs
     public static <T> List<T> toBeanList(Class<T> clazz, JQuickRow... rows) {
         if (rows == null || rows.length == 0 || clazz == null) {
             return new ArrayList<>();
@@ -896,6 +1401,22 @@ public class JQuickRow implements Map<String, Object> , Serializable {
         if (type.isInstance(value)) return (T) value;
         return null;
     }
+
+    /**
+     * Gets the value using a functional converter.
+     */
+    public <T> T getAs(String columnName, JValueConvertFunction<T> converter) {
+        return convertColumn(columnName, converter);
+    }
+
+    /**
+     * Gets the value using a functional converter with a fallback.
+     */
+    public <T> T getAs(String columnName, JValueConvertFunction<T> converter, T defaultValue) {
+        T value = getAs(columnName, converter);
+        return value != null ? value : defaultValue;
+    }
+
     /**
      * 使用 JConsole 打印 JQuickRow 的数据
      * 以表格格式展示单行数据

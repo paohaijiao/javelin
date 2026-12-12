@@ -83,3 +83,17 @@
 - 新增 `JCollectionUtils ` `JCollectorUtils ` `JComparatorUtils `方法
 - 新增 `JLambdaKit ` `JStreamUtils `方法
 - 优化 `yoy 同比环比 `方法
+- 新增 `JGrowthRateFormula` 函数式接口，`JYoYCalculator` 支持自定义同比/环比增长率公式
+- `JYoYCalculator` 在接口模式、字段引用模式、固定粒度、自动推断粒度及函数工厂中均支持 `formula`，可与 `defaultFunction` 组合使用
+- 新增 `JValueConvertFunction<T>` 通用函数式转换接口，提供空值安全的 `convertOrDefault`
+- `JQuickRow` 新增 `LocalDate`、`LocalTime`、`LocalDateTime`、`ZonedDateTime`、`Instant` 便捷读取方法，支持默认值、格式 pattern 和自定义转换函数
+- `JQuickRow` 的 `getObject` / `getString` / `getInt` / `getLong` / `getDouble` / `getBoolean` / `getDate` 增加 `JValueConvertFunction<T>` 重载及默认值重载
+- `JQuickRow.getAsConverted` 支持上述五种 `java.time` 目标类型
+- 补充 `JYoYCalculator`、`JQuickRow`、通用转换接口相关单元测试
+
+## 优化改进
+- `JQuickRow` 类型转换统一复用安全转换逻辑：空列、转换返回 null 或运行时异常均回退到 null/默认值
+- 清理 `JQuickRow` 中冗余类型转换和 `@SafeVarargs` 注解，严格 Java 8 编译无警告
+
+## 兼容性
+- 保持 JDK 1.8 兼容，不引入第三方依赖

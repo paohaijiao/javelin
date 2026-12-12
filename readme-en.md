@@ -105,6 +105,7 @@
     - [JLambdaKit - Behavior Abstraction](#98-jlambdakit---behavior-abstraction)
     - [JLambda - Safe Functions and Multiple Arguments](#99-jlambda---safe-functions-and-multiple-arguments)
     - [YoY / MoM Calculation - JYoYCalculator](#910-yoy--mom-calculation---jyoycalculator)
+    - [JQuickRow Temporal Types and Generic Conversion](#911-jquickrow-temporal-types-and-generic-conversion)
 
 ## Chapter One：Overview
 
@@ -1279,6 +1280,46 @@ Function<List<MonthlyData>, List<MonthlyData>> fn =
 > Argument order is fixed: `defaultFunction` first, then `formula`. Either can be passed alone or together.
 
 > One dataset may mix granularities; calculation is grouped by granularity internally. `DAILY` / `WEEKLY` / `MONTHLY` / `QUARTERLY` / `YEARLY` are all supported.
+
+### 9.11 JQuickRow Temporal Types and Generic Conversion
+
+`JQuickRow` adds convenience readers for `LocalDate`, `LocalTime`, `LocalDateTime`, `ZonedDateTime`, and `Instant`. Each type has four forms: direct read, default value, custom pattern, and custom converter. `JValueConvertFunction<T>` is a generic functional conversion interface, not limited to temporal types; the basic getters support it as well.
+
+#### Temporal Convenience Methods
+
+```java
+JQuickRow row = new JQuickRow();
+row.put("birthday", "2024-02-03");
+row.put("createdAt", "2024-02-03 11:22:33");
+row.put("instant", "2024-02-03T03:22:33Z");
+
+LocalDate birthday = row.getLocalDate("birthday");
+LocalTime fallbackTime = row.getLocalTime("missing", LocalTime.MIDNIGHT);
+LocalDateTime createdAt = row.getLocalDateTime("createdAt", "yyyy-MM-dd HH:mm:ss");
+ZonedDateTime zoned = row.getZonedDateTime("createdAt", "yyyy-MM-dd HH:mm:ss");
+Instant instant = row.getInstant("instant");
+```
+
+Values may be stored as `java.time` objects, `Date`/`Calendar`, `Instant`, ISO strings, or common `java.sql` date/time types. Failed parsing returns `null`, or the supplied default value when present.
+
+#### Generic Functional Conversion
+
+```java
+JValueConvertFunction<Integer> toInt = value -> Integer.parseInt(value.toString());
+
+Integer age = row.getObject("age", toInt);
+String ageText = row.getString("age", value -> value.toString(), "N/A");
+Long id = row.getLong("id", value -> Long.valueOf(value.toString()), 0L);
+Boolean active = row.getBoolean("active", value -> "1".equals(value.toString()), Boolean.FALSE);
+Date created = row.getDate("createdAt", value -> Date.from(
+        LocalDateTime.parse(value.toString())
+                .atZone(ZoneId.systemDefault()).toInstant()));
+
+// generic getAs entry point for any target type
+User user = row.getAs("user", value -> User.from(value.toString()));
+```
+
+`getObject`, `getString`, `getInt`, `getLong`, `getDouble`, `getBoolean`, and `getDate` all provide `(column, converter)` and `(column, converter, defaultValue)` overloads. When the column is null, the converter returns null, or the converter throws, the result is `null` or the supplied default value.
 
 # **Generating Power with Love (and Caffeine) ☕**
 
